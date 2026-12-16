@@ -48,9 +48,10 @@ DATABASE_PATH = Path(
 
 
 def normalize_channel_id(value: str) -> str:
-    value = value.strip()
+    value = value.strip().rstrip("/")
     if "t.me/" in value:
         value = value.rsplit("/", 1)[-1]
+    value = value.split("?", 1)[0]
     if value.startswith("-100") or value.startswith("@"):
         return value
     if value:
@@ -133,7 +134,7 @@ async def check_subscription(bot, user_id: int):
             return True
 
         if member.status == ChatMemberStatus.RESTRICTED:
-            return bool(member.is_member)
+            return bool(getattr(member, "is_member", False))
 
         return False
 

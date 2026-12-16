@@ -36,11 +36,15 @@ Bot kanal a'zoligini tekshirishi uchun bot kanalga administrator qilib qo'shilga
 ## Railway'da joylash
 
 1. GitHub'dagi repozitoriyani Railway'da yangi service sifatida ulang.
-2. Service uchun start command: `python bot.py`.
+2. Railway avtomatik ravishda `railway.json` ichidagi start commandni ishlatadi: `python test_zone_bot/bot.py`.
 3. Railway Variables bo'limida `.env.example` dagi qiymatlarni kiriting.
    `BOT_TOKEN` qiymatini GitHub'ga joylamang.
-4. Persistent volume yarating va uni `/data` yo'liga ulang.
-5. `DATABASE_PATH` qiymatini `/data/subscribers.db` qilib belgilang.
+4. `CHANNEL_ID` ni kanal username'i yoki sonli kanal identifikatori sifatida kiriting:
+   - Public kanal uchun: `@Matematika_online_tayyorlanish`
+   - Private kanal uchun: botga ko'rinadigan `-100...` identifikator
+5. Botni kanalga administrator qiling; aks holda obuna tekshirilmaydi.
+6. Persistent volume yarating va uni `/data` yo'liga ulang.
+7. `DATABASE_PATH` qiymatini `/data/subscribers.db` qilib belgilang.
 
 Railway Free rejasi servisni bir muddat faollik bo'lmasa uxlatishi mumkin.
 Shu sababli bepul rejada 24/7 ishlash kafolatlanmaydi.
