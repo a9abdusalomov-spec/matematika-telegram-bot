@@ -85,6 +85,16 @@ class PromotionConfigurationTests(unittest.TestCase):
             "https://aoxarchitects.lovable.app",
         )
 
+    def test_channel_id_is_normalized(self):
+        self.assertEqual(
+            bot.normalize_channel_id("Matematika_online_tayyorlanish"),
+            "@Matematika_online_tayyorlanish",
+        )
+        self.assertEqual(
+            bot.normalize_channel_id("https://t.me/Matematika_online_tayyorlanish"),
+            "@Matematika_online_tayyorlanish",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

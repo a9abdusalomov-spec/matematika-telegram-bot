@@ -14,7 +14,7 @@ from telegram import (
     WebAppInfo,
 )
 from telegram.constants import ChatMemberStatus
-from telegram.error import Forbidden, TelegramError
+from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -45,6 +45,20 @@ PROMO_TIMEZONE = os.getenv("PROMO_TIMEZONE", "Asia/Tashkent")
 DATABASE_PATH = Path(
     os.getenv("DATABASE_PATH", str(Path(BASE_DIR) / "subscribers.db"))
 )
+
+
+def normalize_channel_id(value: str) -> str:
+    value = value.strip()
+    if "t.me/" in value:
+        value = value.rsplit("/", 1)[-1]
+    if value.startswith("-100") or value.startswith("@"):
+        return value
+    if value:
+        return f"@{value}"
+    return value
+
+
+CHANNEL_ID = normalize_channel_id(CHANNEL_ID)
 
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -123,8 +137,19 @@ async def check_subscription(bot, user_id: int):
 
         return False
 
-    except TelegramError:
-        logger.exception("Obunani tekshirishda Telegram xatolik yuz berdi")
+    except BadRequest as error:
+        logger.error(
+            "Obunani tekshirish imkonsiz: CHANNEL_ID=%s, xato=%s",
+            CHANNEL_ID,
+            error,
+        )
+        return None
+    except TelegramError as error:
+        logger.exception(
+            "Obunani tekshirishda Telegram xatolik yuz berdi: CHANNEL_ID=%s",
+            CHANNEL_ID,
+            error,
+        )
         return None
 
 
@@ -263,6 +288,23 @@ async def check_button(
     )
 
 
+async def validate_channel(application: Application) -> None:
+    me = await application.bot.get_me()
+    try:
+        await application.bot.get_chat_member(
+            chat_id=CHANNEL_ID,
+            user_id=me.id,
+        )
+        logger.info("Kanal obuna tekshiruvi sozlandi: %s", CHANNEL_ID)
+    except TelegramError as error:
+        logger.error(
+            "Bot kanalni tekshira olmaydi. "
+            "CHANNEL_ID=%s bo'lsa, botni kanalda admin qiling. Xato=%s",
+            CHANNEL_ID,
+            error,
+        )
+
+
 def main() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN .env faylida mavjud emas!")
@@ -277,7 +319,7 @@ def main() -> None:
         raise RuntimeError("CHANNEL_ID .env faylida mavjud emas!")
 
     init_database()
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(validate_channel).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(
