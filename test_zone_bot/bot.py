@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from telegram import (
+    BotCommand,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Update,
@@ -291,6 +292,12 @@ async def check_button(
 
 async def validate_channel(application: Application) -> None:
     me = await application.bot.get_me()
+    await application.bot.set_my_commands(
+        [
+            BotCommand("start", "Botni ishga tushirish"),
+            BotCommand("stop", "Haftalik reklamalarni o'chirish"),
+        ]
+    )
     try:
         await application.bot.get_chat_member(
             chat_id=CHANNEL_ID,
