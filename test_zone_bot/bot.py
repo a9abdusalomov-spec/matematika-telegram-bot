@@ -299,18 +299,30 @@ async def validate_channel(application: Application) -> None:
         ]
     )
     try:
-        await application.bot.get_chat_member(
+        member = await application.bot.get_chat_member(
             chat_id=CHANNEL_ID,
             user_id=me.id,
         )
-        logger.info("Kanal obuna tekshiruvi sozlandi: %s", CHANNEL_ID)
     except TelegramError as error:
-        logger.error(
-            "Bot kanalni tekshira olmaydi. "
-            "CHANNEL_ID=%s bo'lsa, botni kanalda admin qiling. Xato=%s",
+        logger.exception(
+            "Bot kanalni tekshira olmaydi: CHANNEL_ID=%s. "
+            "Kanal ID sini tekshiring va botni kanalga administrator qiling.",
             CHANNEL_ID,
-            error,
         )
+        raise RuntimeError(
+            f"Kanalga ulanish/obunani tekshirish sozlanmagan: {CHANNEL_ID}"
+        ) from error
+
+    if member.status not in {
+        ChatMemberStatus.ADMINISTRATOR,
+        ChatMemberStatus.OWNER,
+    }:
+        raise RuntimeError(
+            f"Bot {CHANNEL_ID} kanalida administrator emas. "
+            "Botni kanalga administrator qilib qo'shing."
+        )
+
+    logger.info("Kanal obuna tekshiruvi sozlandi: %s", CHANNEL_ID)
 
 
 def main() -> None:

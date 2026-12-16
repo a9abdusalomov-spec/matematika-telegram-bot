@@ -41,6 +41,18 @@ class CheckSubscriptionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(await bot.check_subscription(bot_api, 123))
 
+    async def test_channel_setup_rejects_bot_that_is_not_admin(self):
+        bot_api = SimpleNamespace(
+            get_me=AsyncMock(return_value=SimpleNamespace(id=1)),
+            set_my_commands=AsyncMock(),
+            get_chat_member=AsyncMock(
+                return_value=SimpleNamespace(status=ChatMemberStatus.MEMBER)
+            ),
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "administrator"):
+            await bot.validate_channel(SimpleNamespace(bot=bot_api))
+
 
 class KeyboardTests(unittest.TestCase):
     def test_subscription_keyboard_is_created(self):
