@@ -1,6 +1,6 @@
+import asyncio
 import logging
 import os
-import asyncio
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,14 +15,13 @@ from telegram import (
     WebAppInfo,
 )
 from telegram.constants import ChatMemberStatus
-from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
 )
-
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
@@ -66,6 +65,8 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
     level=logging.INFO,
 )
+# Token loglarda ochiq ko'rinib qolmasligi uchun httpx loglarini cheklaymiz
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
@@ -122,7 +123,7 @@ def get_active_subscribers() -> list[int]:
     return [row[0] for row in rows]
 
 
-async def check_subscription(bot, user_id: int):
+async def check_subscription(bot, user_id: int) -> bool | None:
     try:
         member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
 
@@ -147,8 +148,8 @@ async def check_subscription(bot, user_id: int):
         )
         return None
     except TelegramError as error:
-        logger.exception(
-            "Obunani tekshirishda Telegram xatolik yuz berdi: CHANNEL_ID=%s",
+        logger.error(
+            "Obunani tekshirishda Telegram xatolik: CHANNEL_ID=%s, xato=%s",
             CHANNEL_ID,
             error,
         )
@@ -250,6 +251,17 @@ async def send_weekly_promotion(context: ContextTypes.DEFAULT_TYPE) -> None:
     for chat_id in get_active_subscribers():
         try:
             await context.bot.send_message(chat_id=chat_id, text=text)
+            await asyncio.sleep(0.05)  # Telegram spam limitidan saqlanish
+        except RetryAfter as error:
+            await asyncio.sleep(error.retry_after)
+            try:
+                await context.bot.send_message(chat_id=chat_id, text=text)
+            except TelegramError as retry_err:
+                logger.warning(
+                    "Qayta urinishda reklama yuborilmadi: chat_id=%s, xato=%s",
+                    chat_id,
+                    retry_err,
+                )
         except Forbidden:
             remove_subscriber_by_chat_id(chat_id)
             logger.warning("Foydalanuvchi botni bloklagan: chat_id=%s", chat_id)
@@ -303,26 +315,29 @@ async def validate_channel(application: Application) -> None:
             chat_id=CHANNEL_ID,
             user_id=me.id,
         )
+        if member.status not in {
+            ChatMemberStatus.ADMINISTRATOR,
+            ChatMemberStatus.OWNER,
+        }:
+            logger.warning(
+                "Bot %s kanalida administrator emas (status=%s). "
+                "Obunani tekshirish ishlashi uchun botni admin qiling.",
+                CHANNEL_ID,
+                member.status,
+            )
+        else:
+            logger.info("Kanal obuna tekshiruvi sozlandi: %s", CHANNEL_ID)
     except TelegramError as error:
-        logger.exception(
+        logger.error(
             "Bot kanalni tekshira olmaydi: CHANNEL_ID=%s. "
-            "Kanal ID sini tekshiring va botni kanalga administrator qiling.",
+            "Kanal ID sini tekshiring va botni kanalga administrator qiling. Xato=%s",
             CHANNEL_ID,
-        )
-        raise RuntimeError(
-            f"Kanalga ulanish/obunani tekshirish sozlanmagan: {CHANNEL_ID}"
-        ) from error
-
-    if member.status not in {
-        ChatMemberStatus.ADMINISTRATOR,
-        ChatMemberStatus.OWNER,
-    }:
-        raise RuntimeError(
-            f"Bot {CHANNEL_ID} kanalida administrator emas. "
-            "Botni kanalga administrator qilib qo'shing."
+            error,
         )
 
-    logger.info("Kanal obuna tekshiruvi sozlandi: %s", CHANNEL_ID)
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.error("Kutilmagan xatolik yuz berdi: %s", context.error)
 
 
 def main() -> None:
@@ -348,6 +363,7 @@ def main() -> None:
             pattern=r"^check_subscription$",
         )
     )
+    app.add_error_handler(error_handler)
 
     timezone = ZoneInfo(PROMO_TIMEZONE)
     now = datetime.now(timezone)
@@ -362,6 +378,7 @@ def main() -> None:
         second=0,
         microsecond=0,
     ) + timedelta(days=days_until_monday)
+
     app.job_queue.run_repeating(
         send_weekly_promotion,
         interval=timedelta(days=7),
@@ -370,14 +387,10 @@ def main() -> None:
     )
 
     logger.info("TEST ZONE BOT ISHGA TUSHDI")
-    try:
-        asyncio.set_event_loop(asyncio.new_event_loop())
-        app.run_polling(allowed_updates=Update.ALL_TYPES)
-    finally:
-        loop = asyncio.get_event_loop_policy().get_event_loop()
-        if loop.is_running():
-            loop.stop()
-        loop.close()
+    app.run_polling(
+        allowed_updates=Update.ALL_TYPES,
+        drop_pending_updates=True,
+    )
 
 
 if __name__ == "__main__":
